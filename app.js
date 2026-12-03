@@ -93,7 +93,7 @@ function filterSpecs() {
     ['city','Город',[['','Все'],...choices('city')]],['niche','Ниша',[['','Все'],...choices('niche')]],
     ['status','Статус',[['','Все'],...allStatuses()]],
     ['verification','Проверка',[['','Любая'],C.unset,C.required,C.verified]],
-    ['ready','Готовый канал',[['','Любой'],['yes','Есть контакт'],['no','Без контакта'],...Object.entries(channelLabels)]],
+    ['ready','Канал связи',[['','Любой'],['yes','Есть контакт'],['no','Без контакта'],...Object.entries(channelLabels)]],
     ['text','Готовый текст',[['','Любой'],['yes','Есть'],['no','Нет']]],
     ['archive','Архив',[['active','Активные'],['all','Все'],['archived','Только архив']]],
     ['due','Следующий контакт',[['','Любая дата'],['due','Срок наступил']]],
@@ -127,7 +127,7 @@ function matches(x,q) {
     const ready=k=>C.contact(x,k)?.kind==='explicit';
     if(['yes','no'].includes(prefs.ready)) {
       if(Object.keys(channelLabels).some(ready)!==(prefs.ready==='yes'))return false;
-    } else if(!ready(prefs.ready))return false;
+    } else if(!C.contact(x,prefs.ready))return false;
   }
   return !q||Object.keys(C.labels).some(key=>String(x[key]??'').toLowerCase().includes(q));
 }
@@ -235,6 +235,7 @@ function card(x) {
   if(links.children.length)article.append(links);
   const needsContact=['telegram','whatsapp'].some(k=>C.hasEvidence(x,k)&&!C.contact(x,k));
   if(needsContact||!links.children.length)article.append(node('p','Уточнить контакт','meta'));
+  else if(!C.contact(x,'telegram')&&!C.contact(x,'whatsapp'))article.append(node('p','Нет ссылки или однозначного мобильного номера для мессенджеров','meta'));
   const actions=node('div',undefined,'actions'), toggle=button('✓ Проверено',()=>revise(x,'verify',{},'Проверка обновлена'),'verification');
   toggle.setAttribute('aria-pressed',String(x.verification===C.verified));actions.append(toggle);
   const written=button('Написал',()=>markContact(x));written.disabled=isArchived(x);actions.append(written,button('Статус',()=>quickStatus(x)));

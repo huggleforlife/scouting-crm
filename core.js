@@ -22,7 +22,7 @@ const CRM = (() => {
     status:['статус'], message:['текст','сообщение','готовый текст','готовое предложение','текст сообщения'],
     maps:['map','яндекс карты','яндекс.карты','яндекс-карты','карты'], website:['site','сайт','сайт на фото'],
     channels:['evidence','каналы на фото','каналы из источника'], price:['quote','цена, ₽ (ориентир)'],
-    phone:['телефон','номер'], telegram:['телеграм','тг'], whatsapp:['ватсап','вацап'],
+    phone:['телефон','номер','phoneNumber','phone_number','Телефон'], telegram:['телеграм','тг','Telegram','telegramUrl','telegramLink','telegram_url','telegram_link','tg','tg_url','tg_link','Telegram по номеру','ТГ по номеру'], whatsapp:['ватсап','вацап','WhatsApp','whatsappUrl','whatsappLink','whatsapp_url','whatsapp_link','wa','wa_url','wa_link','WhatsApp по номеру'],
     email:['почта','электронная почта','e-mail'], vk:['вк','вконтакте'], notes:['заметки','комментарии','комментарий','ответ / заметки'],
     address:['адрес'], source:['источник'], nextDate:['следующий контакт'], check:['что проверить'],
     contactDate:['дата отправки'], channel:['канал отправки'], priority:['приоритет']
@@ -32,7 +32,7 @@ const CRM = (() => {
   const token = x => str(x).trim().toLowerCase().replace(/\s+/g,' ');
   const nameKey = x => JSON.stringify([token(x.name),token(x.city)]);
   const id = () => globalThis.crypto?.randomUUID?.() || Date.now()+'-'+Math.random().toString(36).slice(2);
-  const canonical = (key, label) => [token(key),token(labels[key]),...(aliases[key] || [])].includes(token(label));
+  const canonical = (key, label) => [token(key),token(labels[key]),...(aliases[key] || []).map(token)].includes(token(label));
   function rawValues(x, key) {
     const raw = Array.isArray(x.raw) ? x.raw : object(x.raw) ? Object.entries(x.raw) : [];
     return raw.filter(pair => Array.isArray(pair) && canonical(key,str(pair[0]).split(/\s*·\s*формула/i)[0])).map(pair => pair[1]);
@@ -70,7 +70,7 @@ const CRM = (() => {
     return match ? [...match[1].matchAll(/"((?:[^"]|"")*)"/g)].map(m=>m[1].replace(/""/g,'"')).join('') : '';
   }
   function phone(value) {
-    const s = str(value).trim().replace(/^tel:/i,'');
+    const s = str(value).trim().replace(/^tel:/i,'').replace(/[\s\u00a0\u202f]+/g,' ').replace(/[\u2010-\u2015]/g,'-');
     if (!/^\+?[\d ()-]+$/.test(s)) return '';
     const n = s.replace(/\D/g,'');
     if (/^9\d{9}$/.test(n)) return '+7'+n;
@@ -117,10 +117,11 @@ const CRM = (() => {
       const url = explicit(value,key);
       if (url) return {url,kind:'explicit'};
     }
-    if (!['telegram','whatsapp'].includes(key) || !(hasEvidence(x,key)||fields.some(s=>phone(s)))) return null;
-    const inputs = [...fields.filter(s=>phone(s)),...values(x,'phone')];
-    const numbers = [...new Set(inputs.map(phone))];
-    if (numbers.length !== 1 || !/^\+79\d{9}$/.test(numbers[0])) return null;
+    if (!['telegram','whatsapp'].includes(key)) return null;
+    if (fields.some(s=>/^(?:нет(?:\s+(?:аккаунта|telegram|телеграма|whatsapp|ватсапа))?|отсутствует|не пользуются|не используется|не работает|no|false)$/i.test(s.trim()))) return null;
+    const inputs = [...fields,...(x.contactCleared?.phone===true?[]:values(x,'phone'))];
+    const numbers = [...new Set(inputs.flatMap(s=>s.split(/[;,/\r\n]+/)).map(phone).filter(n=>/^\+79\d{9}$/.test(n)))];
+    if (numbers.length !== 1) return null;
     return {url:key==='telegram'?'https://t.me/'+numbers[0]:'https://wa.me/'+numbers[0].slice(1),kind:'candidate'};
   }
   function change(x,kind,patch={},at=new Date().toISOString()) {
