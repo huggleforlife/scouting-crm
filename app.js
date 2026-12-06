@@ -227,6 +227,13 @@ function card(x) {
     head.append(node('span','Готовый текст','muted'),button('Копировать',()=>copy(text)));
     box.append(head,node('p',text));article.append(box);
   }
+  // Review-only offers stay separate from the actual message.
+  const draft=typeof x.sales108?.draft==='string'?x.sales108.draft:'';
+  if(!text.trim()&&draft.trim()&&!isArchived(x)){
+    const review=node('details',undefined,'message');
+    review.append(node('summary','Черновик · требуется проверка'),node('p',draft));
+    article.append(review);
+  }
   const maps=C.contact(x,'maps');
   if(maps) article.append(link('Яндекс Карты ↗',maps,'map'));
   const links=node('div',undefined,'links');

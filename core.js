@@ -194,26 +194,45 @@ const CRM = (() => {
     if (legacy) sources.push(text);
     return {leads,templates,sources,original:legacy?text:null,input:text};
   }
+  // Preserve distinct branches and hold ambiguous identity collisions.
+  const stableId = x => Boolean(x.id && !x.id.startsWith('legacy:'));
+  const addressKey = x => token(x.address).replace(/ё/g,'е')
+    .replace(/(^|[ ,])улица(?=\s)/g,'$1ул')
+    .replace(/(^|[ ,])ул\.(?=\s)/g,'$1ул')
+    .replace(/,/g,' ').replace(/\s+/g,' ').trim();
+  function related(a,b) {
+    if (a.id === b.id) return true;
+    if (nameKey(a) !== nameKey(b)) return false;
+    const left=addressKey(a),right=addressKey(b);
+    return !left || !right || left===right || !stableId(a) || !stableId(b);
+  }
+  function importMatch(current,batch,next,position) {
+    if (batch.some((row,i)=>i!==position&&related(row,next))) return {reason:'Несколько совпадающих записей в файле'};
+    const matches=current.filter(row=>related(row,next));
+    if(matches.length>1) return {reason:'Неоднозначное совпадение в базе'};
+    const old=matches[0];
+    if(!old) return {};
+    if(current.some(row=>row!==old&&row.id===old.id)) return {reason:'Повтор ID в базе'};
+    const a=addressKey(old),b=addressKey(next);
+    if(nameKey(old)!==nameKey(next)||(a&&b&&a!==b))return {reason:'Расхождение ID или адреса'};
+    if(!token(next.city)||!a||!b)return {reason:'Неполные сведения о филиале'};
+    return {old};
+  }
   function merge(current,incoming) {
-    const ids=new Map(current.leads.map(x=>[x.id,x]));
-    const names=new Map(current.leads.map(x=>[nameKey(x),x]));
     const fresh=[], freshTemplates=[], details=[];
     let duplicates=0,conflicts=0,templateDuplicates=0;
-    for (const x of incoming.leads) {
-      const byId=ids.get(x.id), byName=names.get(nameKey(x)), old=byId||byName;
-      if (old) {
+    for(const [position,x] of incoming.leads.entries()){
+      const {old,reason}=importMatch(current.leads,incoming.leads,x,position);
+      if(reason){
+        conflicts++;
+        details.push({name:x.name,city:x.city,fields:['id','address'],reason});
+      }else if(old){
         duplicates++;
-        const fields=Object.keys(labels).filter(k=>str(x[k]).trim() && x[k]!==old[k]);
-        const extras=Object.keys(x).filter(k=>!(k in labels)&&!['id','updated'].includes(k)
-          && x[k]!=='' && JSON.stringify(x[k])!==JSON.stringify(old[k]));
+        const fields=Object.keys(labels).filter(k=>str(x[k]).trim()&&x[k]!==old[k]&&(k!=='address'||addressKey(x)!==addressKey(old)));
+        const extras=Object.keys(x).filter(k=>!(k in labels)&&!['id','updated'].includes(k)&&x[k]!==''&&JSON.stringify(x[k])!==JSON.stringify(old[k]));
         if(extras.length&&!fields.length)fields.push('Исходные поля');
-        if (fields.length || byId && byName && byId!==byName) {
-          conflicts++;
-          details.push({name:x.name,city:x.city,fields});
-        }
-      } else {
-        ids.set(x.id,x);names.set(nameKey(x),x);fresh.push(x);
-      }
+        if(fields.length){conflicts++;details.push({name:x.name,city:x.city,fields});}
+      }else fresh.push(x);
     }
     const tids = new Map(current.templates.map(x=>[x.id,x]));
     for (const x of incoming.templates) {
