@@ -99,3 +99,52 @@ progress{width:100%;accent-color:var(--blue)}
 .message .line{flex-wrap:wrap}
 .message .actions{margin-top:7px}
 @media(min-width:650px){.tabs{grid-template-columns:repeat(6,minmax(0,1fr))}}
+
+/* 1.0.12: a calm, light CRM; dark theme remains available */
+:root{color-scheme:light;--base:#f3f6f8;--surface:#fff;--well:#f5f8fa;--line:#d6e0e5;--ink:#172b34;--muted:#526874;--blue:#126a71;--bold:#087b78;--danger:#a92b35;--soft:#e1f3ef;--map:#fff3dc;--map-ink:#77530d;--shadow:0 2px 8px #18313f09}
+:root[data-theme=dark]{color-scheme:dark;--base:#17232b;--surface:#22343e;--well:#192930;--line:#3a515c;--ink:#f2f7f7;--muted:#b9c9d0;--blue:#8de1d6;--bold:#147f7a;--danger:#ffb5bb;--soft:#23463f;--map:#473d26;--map-ink:#ffe0a2;--shadow:none}
+body{line-height:1.45}
+.masthead{background:var(--surface);box-shadow:var(--shadow)}
+.toolbar{min-height:60px}.wordmark{font-size:.84rem;letter-spacing:.11em}
+.top-tools{display:flex;gap:4px;align-items:center}.top-tools button{font-size:.73rem;padding:6px;min-height:44px}
+main{padding-top:19px}
+h1{font-size:clamp(1.7rem,7vw,2.4rem);letter-spacing:-.045em}
+h3{font-size:1.09rem;line-height:1.3}
+.card,.empty{border-radius:16px;box-shadow:var(--shadow);padding:14px}
+.totals{border:1px solid var(--line);border-radius:15px;overflow:hidden;background:var(--surface);box-shadow:var(--shadow)}
+.metric{padding:12px 9px}.metric strong{font-size:1.55rem;color:var(--ink)}.metric span{font-size:.76rem}
+button,.link{border-radius:10px;font-weight:650;color:var(--ink);background:var(--surface)}
+button:active,.link:active{background:var(--soft)}
+.primary{background:var(--bold);color:white;border-color:var(--bold)}
+.tabs{gap:6px}.tabs button{border:1px solid var(--line);background:var(--surface);font-size:.76rem;padding:6px 2px}
+.tabs button[aria-pressed=true]{background:var(--soft);border-color:var(--blue);color:var(--blue);font-weight:750}
+.searchbar{gap:8px}.searchbar input,.searchbar select{background:var(--surface)}
+input,textarea,select{border-radius:10px;background:var(--well)}
+.lead-card{padding:14px;display:grid;gap:9px}
+.lead-title{min-width:0}.address{font-size:.8rem;color:var(--muted);margin-top:3px}
+.pill{border:0;border-radius:20px;max-width:45%;background:var(--well);color:var(--muted);padding:6px 8px;white-space:normal;font-size:.7rem;line-height:1.25}
+.pill[data-tone=work]{background:var(--soft);color:var(--blue)}
+.pill[data-tone=check]{background:var(--map);color:var(--map-ink)}
+.pill[data-tone=waiting],.pill[data-tone=dialog]{background:var(--soft);color:var(--blue)}
+.map-main{background:var(--map);border:0;color:var(--map-ink);padding:11px 12px;justify-content:center;margin:0;font-size:.89rem}
+.message{margin:0;padding:10px;border:0;border-radius:12px;background:var(--well)}
+.message .line{margin:0 0 3px;gap:4px}
+.offer-label{font-size:.78rem;color:var(--muted);font-weight:700}
+.text-action{background:transparent;border:0;color:var(--blue);font-size:.78rem;padding:6px}
+.message p{font-size:.86rem;line-height:1.48}
+.compact .message p{-webkit-line-clamp:3}
+.copy-action{margin-top:8px;width:100%;background:var(--surface);border:1px solid var(--line);color:var(--blue)}
+.links,.lead-actions{margin-top:0;gap:6px}.lead-actions{display:grid;grid-template-columns: minmax(0,1.5fr) minmax(0,.8fr) minmax(0,.8fr)}
+.lead-actions button{min-width:0;padding:6px 4px;font-size:.77rem;white-space:normal}
+.lead-actions button:first-child:nth-last-child(2){grid-column:span 2}
+.brand-link{border-color:var(--line);background:var(--soft);color:var(--blue)}
+.link{color:var(--blue)}.map-main{color:var(--map-ink)}
+.lead-evidence{margin:0}.lead-evidence summary{font-size:.78rem}
+.dock{background:var(--surface);max-width:700px;border-radius:18px 18px 0 0;box-shadow:0 -4px 18px #18313f0d}
+.dock button[aria-current=page]{background:var(--soft);color:var(--blue)}
+dialog{background:var(--surface);border-color:var(--line)}.sheet-head{background:var(--surface)}
+#toast{background:var(--surface);border-color:var(--blue);color:var(--ink);box-shadow:var(--shadow)}
+.group{padding:0 12px}.group summary{font-size:.92rem}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+@media(min-width:650px){.lead-card{padding:16px}.tabs button{font-size:.83rem}.top-tools button{font-size:.85rem}}
+@media(max-width:345px){.lead-card{padding:10px}.lead-actions button{font-size:.7rem}.top-tools button{font-size:.68rem}.wordmark{font-size:.75rem}}

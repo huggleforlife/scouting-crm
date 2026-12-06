@@ -3,30 +3,30 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#111214">
+  <meta name="theme-color" content="#f3f6f8">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="SCOUTING">
   <link rel="icon" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=111">
+  <link rel="stylesheet" href="./styles.css?v=112">
   <title>SCOUTING CRM</title>
-  <script defer src="./core.js?v=111"></script>
-  <script defer src="./storage.js?v=111"></script>
-  <script defer src="./app.js?v=111"></script>
+  <script defer src="./core.js?v=112"></script>
+  <script defer src="./storage.js?v=112"></script>
+  <script defer src="./app.js?v=112"></script>
 </head>
 <body>
   <header class="masthead">
     <div class="frame toolbar">
       <span class="wordmark">SCOUTING <span>CRM</span></span>
-      <button id="undo" disabled>↶ Отменить</button>
+      <div class="top-tools"><button id="theme" type="button">Тёмная тема</button><button id="undo" disabled>↶ Отменить</button></div>
     </div>
   </header>
   <main class="frame">
     <p id="error" role="alert" hidden></p>
     <section id="queue">
-      <div class="heading"><h1>Организации</h1><button id="add" class="primary">＋ Добавить</button></div>
+      <div class="heading"><h1>Клиенты</h1><button id="add" class="primary">＋ Добавить</button></div>
       <div class="totals" id="totals" aria-label="Прогресс"></div>
       <nav class="tabs" id="tabs" aria-label="Рабочие очереди"></nav>
       <div class="searchbar">
@@ -50,7 +50,7 @@
         <button id="originals">Исходные архивы и резервные копии</button>
         <button id="install">Установка на iPhone</button>
       </div>
-      <p class="muted version">SCOUTING CRM · 1.0.11</p>
+      <p class="muted version">SCOUTING CRM · 1.0.12</p>
     </section>
     <input id="file" type="file" accept=".json,.csv,.tsv,application/json,text/csv,text/tab-separated-values" hidden>
   </main>

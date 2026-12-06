@@ -284,15 +284,77 @@ const CRM = (() => {
       data:{leads:[...fresh,...current.leads.map(x=>patches.get(x.id)||x)],templates:[...current.templates.map(t=>templatePatches.get(t.id)||t),...newTemplates],
         sources:[...new Set([...current.sources,...incoming.sources])]}};
   }
+  function directMap(value){
+    const u=http(literal(value),false);
+    if(!u||!/^https?:$/.test(u.protocol)||!['yandex.ru','yandex.com','www.yandex.ru','www.yandex.com','yandex.kz','yandex.by'].includes(u.hostname))return '';
+    if(!/^\/maps\/(?:[^?#]*\/)?(?:org\/[^?#]+|-\/[^?#]+)$/i.test(u.pathname))return '';
+    return u.href;
+  }
+  function mapDestination(x){
+    // User-controlled links only; no automatic API requests, no fabricated business IDs.
+    const candidates=[...values(x,'maps')];
+    if(x.contactCleared?.maps!==true) {
+      const evidence=x.scoutingEvidence?.original?.evidence;
+      candidates.push(evidence?.canonical_candidate,evidence?.map_candidate);
+      for(const value of candidates){const url=directMap(value);if(url)return {url,kind:'card'};}
+    }
+    const query=[x.name,x.city,x.address].map(str).filter(Boolean).join(' ');
+    return {url:'https://yandex.ru/maps/?text='+encodeURIComponent(query),kind:'search'};
+  }
+  const legacyReview = x=>['Есть сайт','Есть платформа','Проверить платформу'].includes(x.status);
+  const reviewable = x=>!['Отказ','Не предлагать','Исключено'].includes(x.status)&&!x.contactAt&&!x.contactDate&&!((Array.isArray(x.history)?x.history:[]).some(e=>e?.kind==='contact'));
+  function reviewDelta(x,draft){
+    const previous={status:x.status,archived:x.archived===true,message:x.message||'',draft:x.sales108?.draft||''};
+    return {status:'Не написано',archived:false,message:'',sales108:{...x.sales108,readiness:'draft',qualification:'check',draft},reviewPrevious:[...(Array.isArray(x.reviewPrevious)?x.reviewPrevious:[]),previous]};
+  }
+  // Patch files are explicit, narrow operations against matching stable IDs.
+  // Never perform a destructive restore or reset a changed status.
+  function applyReviewPatch(current,packet){
+    if(!object(packet)||packet.kind!=='scouting-review-patch-v112'||!str(packet.patchId)||!Array.isArray(packet.changes)||packet.changes.length>500)throw Error('Неверный формат пакета пересмотра.');
+    const seen=new Set(), replacements=new Map(), details=[];
+    let reviewed=0,mapsUpdated=0,skipped=0,conflicts=0;
+    for(const entry of packet.changes){
+      if(!object(entry)||!str(entry.id)||seen.has(entry.id))throw Error('Повтор или отсутствие ID в пакете.');
+      seen.add(entry.id);
+      const matches=current.leads.filter(x=>x.id===entry.id);
+      const old=matches[0];
+      if(matches.length!==1||!old||nameKey(old)!==nameKey(entry)||addressKey(old)!==addressKey(entry)){
+        conflicts++;details.push({name:entry.name||entry.id,reason:'Карточка не совпала по ID, названию или адресу'});continue;
+      }
+      let next=old;
+      if(entry.map){
+        const url=directMap(entry.map.url);
+        if(!url)throw Error('Недопустимая ссылка на Яндекс Карты.');
+        if(old.maps===url)skipped++;
+        else if(str(old.maps)===str(entry.map.expected)&&old.contactCleared?.maps!==true){
+          next=change(next,'edit',{maps:url,mapSource:str(entry.map.source)},packet.createdAt||undefined);mapsUpdated++;
+        }else{conflicts++;details.push({name:old.name,reason:'Ссылка уже изменена вручную'});}
+      }
+      if(entry.review){
+        const r=entry.review;
+        if(!object(r)||!str(r.draft).trim()||!['Есть сайт','Есть платформа','Проверить платформу','Архив','Неактуально'].includes(r.expectedStatus))throw Error('Неверное действие пересмотра.');
+        if(Array.isArray(old.reviewPatchIds)&&old.reviewPatchIds.includes(packet.patchId))skipped++;
+        else if(reviewable(old)&&old.status===r.expectedStatus&&(old.archived===true)===Boolean(r.expectedArchived)&&str(old.message)===str(r.expectedMessage)&&str(old.sales108?.draft)===str(r.expectedDraft)){
+          const delta=reviewDelta(next,r.draft);
+          if(r.niche&&str(old.niche)===str(r.expectedNiche))delta.niche=str(r.niche);
+          if(r.evidence)delta.sales108={...delta.sales108,reviewEvidence:str(r.evidence)};
+          delta.reviewPatchIds=[...(Array.isArray(old.reviewPatchIds)?old.reviewPatchIds:[]),packet.patchId];
+          next=change(next,'review',delta,packet.createdAt||undefined);reviewed++;
+        }else{conflicts++;details.push({name:old.name,reason:'Статус, текст или контакт изменён после создания пакета'});}
+      }
+      if(next!==old)replacements.set(old.id,next);
+    }
+    return {reviewed,mapsUpdated,skipped,conflicts,details,data:{...current,leads:current.leads.map(x=>replacements.get(x.id)||x)}};
+  }
   const archived = x => x.archived===true || ['Архив','Исключено'].includes(x.status);
-  const closed = x => archived(x)||['Есть платформа','Есть сайт','Отказ','Неактуально','Не предлагать'].includes(x.status);
+  const closed = x => archived(x)||['Отказ','Неактуально','Не предлагать'].includes(x.status);
   const hasText = x => Boolean(typeof x.message==='string'&&x.message.trim());
   // Workflow status takes precedence over independent verification badges.
   function queueOf(x){
     if(closed(x))return 'closed';
     if(['Жду ответ','Написано'].includes(x.status))return 'waiting';
     if(['Ответили','Заинтересован','Договорились','Клиент'].includes(x.status))return 'dialog';
-    if(x.status==='Проверить платформу'&&x.verification!==verified)return 'check';
+    if(legacyReview(x))return 'check';
     if(hasText(x))return 'work';
     return 'check';
   }
@@ -346,6 +408,6 @@ const CRM = (() => {
     return db;
   }
   return {keys,labels,statuses,required,verified,unset,id,nameKey,lead,template,values,literal,contact,hasEvidence,
-    change,readImport,merge,mergeOffers,queueOf,hasText,open};
+    change,readImport,merge,mergeOffers,queueOf,hasText,mapDestination,directMap,legacyReview,reviewable,reviewDelta,applyReviewPatch,open};
 })();
 if(typeof module!=='undefined')module.exports=CRM;
