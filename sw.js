@@ -1,6 +1,6 @@
 ﻿'use strict';
-const CACHE = 'scouting-crm-v1.0.10';
-const ASSETS = ['./','./index.html','./styles.css?v=110','./core.js?v=110','./storage.js?v=110','./app.js?v=110',
+const CACHE = 'scouting-crm-v1.0.11';
+const ASSETS = ['./','./index.html','./styles.css?v=111','./core.js?v=111','./storage.js?v=111','./app.js?v=111',
   './manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(async cache => {
@@ -11,7 +11,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const names = await caches.keys();
-    await Promise.all(names.filter(name => /^scouting-crm-v1\.0\.[0-9]$/.test(name)).map(name => caches.delete(name)));
+    await Promise.all(names.filter(name => name!==CACHE && /^scouting-crm-v1\.0\.\d+$/.test(name)).map(name => caches.delete(name)));
     await self.clients.claim();
   })());
 });

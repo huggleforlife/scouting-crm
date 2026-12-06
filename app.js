@@ -8,11 +8,11 @@ const sections = [
   ['stats','Статистика','M4 16v-4m6 4V8m6 8V4'],
   ['settings','Настройки','M3 5h14M3 10h14M3 15h14M7 3v4m6 1v4m-5 1v4']
 ];
-const queues = [['work','К работе'],['check','Проверить'],['waiting','Жду ответ'],['all','Все']];
+const queues = [['work','К работе'],['check','Проверить'],['waiting','Жду ответ'],['dialog','Диалог'],['closed','Закрытые'],['all','Все']];
 const channelLabels = {telegram:'Telegram',whatsapp:'WhatsApp',vk:'VK',email:'Email',phone:'Телефон',website:'Сайт'};
 const closed = ['Есть платформа','Есть сайт','Отказ','Неактуально','Не предлагать','Исключено','Архив'];
 const blank = {queue:'work',detail:false,status:'',city:'',niche:'',verification:'',ready:'',text:'',archive:'active',due:'',sort:'priority'};
-let prefs = {...blank}, db, page='queue', limit=36, timer, saving=false;
+let prefs = {...blank}, db, page='queue', limit=24, timer, saving=false, templateQuery='', templateCategory='all', templateLimit=16, statsCategory='niche', statsQuery='', statsLimit=12;
 function node(tag,text,className) {
   const e=document.createElement(tag);
   if(text!==undefined) e.textContent=text;
@@ -62,15 +62,14 @@ function closeSheet() { if($('sheet').open) $('sheet').close(); }
 function savePref() {
   if(db&&!db.readOnly)db.savePreferences({...prefs}).catch(()=>message('Фильтры действуют до закрытия страницы.'));
 }
-function setPrefs(changes) {prefs={...prefs,...changes};limit=36;savePref();render();}
+function setPrefs(changes) {prefs={...prefs,...changes};limit=24;savePref();render();}
 const isArchived = x => x.archived===true || ['Архив','Исключено'].includes(x.status);
 const waiting = x => ['Жду ответ','Написано'].includes(x.status);
 const check = x => x.verification===C.required || x.status==='Проверить платформу' && x.verification!==C.verified;
-function queueMatch(x,q) {
-  if(q==='work') return !isArchived(x)&&x.status==='Не написано'&&!check(x);
-  if(q==='check') return !isArchived(x)&&check(x);
-  if(q==='waiting') return !isArchived(x)&&waiting(x);
-  return true;
+function queueMatch(x,q) {return q==='all'||C.queueOf(x)===q;}
+function selectQueue(q) {
+  $('search').value='';
+  setPrefs({...blank,detail:prefs.detail,queue:q,archive:['all','closed'].includes(q)?'all':'active'});
 }
 function date(value) {
   if(!value) return '';
@@ -83,7 +82,7 @@ function due(x) {
   return /^\d{4}-\d{2}-\d{2}/.test(x.nextDate)&&x.nextDate.slice(0,10)<=iso;
 }
 function navigate(id) {
-  page=id;limit=36;render();window.scrollTo(0,0);
+  page=id;limit=24;render();window.scrollTo(0,0);
 }
 function metric(label,n) {
   const item=node('div',undefined,'metric');item.append(node('strong',n),node('span',label));return item;
@@ -121,7 +120,7 @@ function showFilters() {
 }
 function matches(x,q) {
   if(!queueMatch(x,prefs.queue))return false;
-  if(prefs.archive!=='all' && isArchived(x)!==(prefs.archive==='archived'))return false;
+  if(prefs.queue!=='closed'&&prefs.archive!=='all' && isArchived(x)!==(prefs.archive==='archived'))return false;
   for(const key of ['city','niche','status','verification']) if(prefs[key]&&x[key]!==prefs[key])return false;
   if(prefs.text&&Boolean(String(x.message||'').trim())!==(prefs.text==='yes'))return false;
   if(prefs.due&&!due(x))return false;
@@ -137,7 +136,7 @@ function compare(a,b) {
   const order={high:0,normal:1,low:2};
   const name=()=>a.name.localeCompare(b.name,'ru');
   if(prefs.sort==='recent')return (Number(b.updated)||0)-(Number(a.updated)||0)||name();
-  if(prefs.sort==='priority')return (order[a.priority]??1)-(order[b.priority]??1)||Number(due(b))-Number(due(a))||name();
+  if(prefs.sort==='priority')return (order[a.priority]??1)-(order[b.priority]??1)||Number(due(b))-Number(due(a))||Number(check(a))-Number(check(b))||name();
   if(prefs.sort==='due')return String(a.nextDate||'~').localeCompare(String(b.nextDate||'~'))||name();
   if(prefs.sort==='name')return name();
   return String(a[prefs.sort]||'').localeCompare(String(b[prefs.sort]||''),'ru')||name();
@@ -182,7 +181,7 @@ function chooseChannel(x) {
 async function archive(x) {
   if(isArchived(x)) {
     const patch=['Архив','Исключено'].includes(x.status)?{status:'Не написано'}:{};
-    return revise(x,'unarchive',patch,'Карточка восстановлена');
+    return revise(x,'edit',{...patch,archived:false},'Карточка восстановлена');
   }
   return confirm('Перенести карточку в архив?')&&revise(x,'archive',{},'Карточка в архиве');
 }
@@ -215,6 +214,31 @@ function provenance(x) {
   }
   details.append(root);return details;
 }
+function offerEditor(x) {
+  const latest=db.data.leads.find(y=>y.id===x.id);if(!latest)return;
+  const body=node('div',undefined,'stack'), input=node('textarea');
+  input.className='offer-editor';input.value=latest.message||latest.sales108?.draft||'';
+  input.setAttribute('aria-label','Полный текст предложения');
+  const draft=!C.hasText(latest);
+  body.append(node('p',draft?'Черновик можно исправить, скопировать или утвердить. Проверка контактов остаётся отдельной.':'Редактирование готового предложения.','muted'));
+  if(latest.sales108?.observation) {
+    const d=node('details');d.append(node('summary','Сведения о компании'),node('p',latest.sales108.observation,'meta'));body.append(d);
+  }
+  body.append(field('Текст предложения',input),button('Копировать весь текст',()=>copy(input.value)));
+  if(draft)body.append(button('Сохранить черновик',async()=>{
+    if(!input.value.trim()){message('Введите текст');return;}
+    const current=db.data.leads.find(y=>y.id===latest.id);
+    if(await revise(current,'edit',{sales108:{...current.sales108,draft:input.value}},'Черновик сохранён'))closeSheet();
+  }));
+  body.append(button(draft?'Утвердить текст':'Сохранить текст',async()=>{
+    if(!input.value.trim()){message('Введите текст');return;}
+    const current=db.data.leads.find(y=>y.id===latest.id);
+    const patch={message:input.value};
+    if(current.sales108)patch.sales108={...current.sales108,readiness:'ready'};
+    if(await revise(current,'edit',patch,'Текст сохранён'))closeSheet();
+  },'primary'));
+  openSheet(latest.name+' · '+(draft?'Черновик':'Предложение'),body);
+}
 function card(x) {
   const article=node('article',undefined,'card');
   const top=node('div',undefined,'card-heading'), title=node('div'), status=node('span',isArchived(x)?'Архив':x.status,'pill');
@@ -222,17 +246,18 @@ function card(x) {
   title.append(node('h3',x.name),node('p',[x.city,x.niche,x.priority==='high'?'Высокий приоритет':''].filter(Boolean).join(' · '),'meta'));
   top.append(title,status);article.append(top);
   const text=typeof x.message==='string'?x.message:'';
-  if(text.trim()){
-    const box=node('div',undefined,'message'), head=node('div',undefined,'line');
-    head.append(node('span','Готовый текст','muted'),button('Копировать',()=>copy(text)));
-    box.append(head,node('p',text));article.append(box);
-  }
-  // Review-only offers stay separate from the actual message.
   const draft=typeof x.sales108?.draft==='string'?x.sales108.draft:'';
-  if(!text.trim()&&draft.trim()&&!isArchived(x)){
-    const review=node('details',undefined,'message');
-    review.append(node('summary','Черновик · требуется проверка'),node('p',draft));
-    article.append(review);
+  if(!isArchived(x)&&(text.trim()||draft.trim()||['work','check'].includes(C.queueOf(x)))){
+    const box=node('div',undefined,'message'), head=node('div',undefined,'line');
+    head.append(node('span',text.trim()?'Готовый текст':draft.trim()?'Черновик · не утверждён':'Нет текста','muted'),
+      button(text.trim()?'Открыть текст':'Открыть черновик',()=>offerEditor(x)));
+    box.append(head);
+    if(text.trim()||draft.trim())box.append(node('p',text.trim()?text:draft));
+    const actions=node('div',undefined,'actions');
+    if(text.trim())actions.append(button('Копировать',()=>copy(text)));
+    else if(draft.trim())actions.append(button('Копировать черновик',()=>copy(draft)));
+    actions.append(button(text.trim()?'Редактировать':'Проверить и утвердить',()=>offerEditor(x)));
+    box.append(actions);article.append(box);
   }
   const maps=C.contact(x,'maps');
   if(maps) article.append(link('Яндекс Карты ↗',maps,'map'));
@@ -245,11 +270,11 @@ function card(x) {
   const needsContact=['telegram','whatsapp'].some(k=>C.hasEvidence(x,k)&&!C.contact(x,k));
   if(needsContact||!links.children.length)article.append(node('p','Уточнить контакт','meta'));
   else if(!C.contact(x,'telegram')&&!C.contact(x,'whatsapp'))article.append(node('p','Нет ссылки или однозначного мобильного номера для мессенджеров','meta'));
-  const actions=node('div',undefined,'actions'), toggle=button('✓ Проверено',()=>revise(x,'verify',{},'Проверка обновлена'),'verification');
+  const actions=node('div',undefined,'actions'), toggle=button(x.verification===C.verified?'✓ Контакты проверены':'Проверка контактов',()=>revise(x,'verify',{},'Проверка контактов обновлена'),'verification');
   toggle.setAttribute('aria-pressed',String(x.verification===C.verified));actions.append(toggle);
-  const written=button('Написал',()=>markContact(x));written.disabled=isArchived(x);actions.append(written,button('Статус',()=>quickStatus(x)));
+  const written=button('Написал',()=>markContact(x));written.disabled=isArchived(x)||waiting(x);if(!waiting(x))actions.append(written);else actions.append(button('Ответили',()=>revise(x,'status',{status:'Ответили'},'Статус обновлён')));actions.append(button('Статус',()=>quickStatus(x)));
   article.append(actions);
-  const meta=[check(x)?'Нужна проверка':'',x.verifiedAt&&'Проверено '+date(x.verifiedAt),
+  const meta=[check(x)?'Контакты требуют проверки':'',x.verifiedAt&&'Проверено '+date(x.verifiedAt),
     (x.contactAt||x.contactDate)&&'Контакт '+date(x.contactAt||x.contactDate),x.channel,
     x.nextDate&&((due(x)?'К контакту · ':'Следующий контакт · ')+date(x.nextDate)),x.nextAction].filter(Boolean);
   if(meta.length)article.append(node('p',meta.join(' · '),'meta'));
@@ -259,13 +284,16 @@ function card(x) {
 }
 function renderQueue() {
   const leads=db.data.leads, active=leads.filter(x=>!isArchived(x));
-  $('totals').replaceChildren(metric('В базе',leads.length),metric('На проверку',active.filter(check).length),
-    metric('С контактом',active.filter(x=>waiting(x)||x.contactAt||x.contactDate||['Ответили','Заинтересован','Договорились','Клиент'].includes(x.status)).length));
+  $('totals').replaceChildren(metric('К работе',leads.filter(x=>C.queueOf(x)==='work').length),metric('На проверку',leads.filter(x=>C.queueOf(x)==='check').length),metric('Жду ответ',leads.filter(x=>C.queueOf(x)==='waiting').length));
   const tabs=[...$('tabs').children];
   if(!tabs.length)for(const [id,title] of queues){
-    const b=button(title,()=>setPrefs({queue:id,status:'',archive:id==='all'?'all':'active'}));b.dataset.queue=id;$('tabs').append(b);
+    const b=button(title,()=>selectQueue(id));b.dataset.queue=id;$('tabs').append(b);
   }
-  for(const b of $('tabs').children)b.setAttribute('aria-pressed',String(b.dataset.queue===prefs.queue));
+  for(const b of $('tabs').children){
+    const title=queues.find(([id])=>id===b.dataset.queue)[1];
+    b.textContent=title+' '+leads.filter(x=>queueMatch(x,b.dataset.queue)).length;
+    b.setAttribute('aria-pressed',String(b.dataset.queue===prefs.queue));
+  }
   $('view').textContent=prefs.detail?'Компактно':'Подробно';$('view').setAttribute('aria-pressed',String(prefs.detail));
   const count=Object.keys(blank).filter(k=>!['queue','detail'].includes(k)&&prefs[k]!==blank[k]).length;
   $('filters').textContent=count?'Фильтры · '+count:'Фильтры';
@@ -273,11 +301,11 @@ function renderQueue() {
   $('cards').classList.toggle('compact',!prefs.detail);
   $('cards').replaceChildren(...visible.slice(0,limit).map(card));
   $('count').textContent=visible.length+' из '+leads.length;
-  $('more').hidden=visible.length<=limit;$('more').textContent='Показать ещё · '+Math.min(36,Math.max(0,visible.length-limit));
+  $('more').hidden=visible.length<=limit;$('more').textContent='Показать ещё · '+Math.min(24,Math.max(0,visible.length-limit));
   if(!visible.length){
     const empty=node('div',undefined,'empty stack');
     empty.append(node('h2',leads.length?'В очереди пока пусто':'Добавьте организации'));
-    empty.append(leads.length?button('Открыть все',()=>{$('search').value='';setPrefs({...blank,queue:'all',archive:'all',detail:prefs.detail});})
+    empty.append(leads.length?button('Сбросить фильтры',()=>selectQueue(prefs.queue))
       :button('Импортировать',()=>$('file').click(),'primary'));
     $('cards').append(empty);
   }
@@ -289,31 +317,89 @@ function progress(label,n,total,act) {
   box.append(act?button(label+' · '+n,act):node('p',label+' · '+n),bar);
   return box;
 }
-function renderPipeline() {
-  const leads=db.data.leads;
-  $('stages').replaceChildren(...allStatuses().map(s=>progress(s,leads.filter(x=>x.status===s).length,leads.length,()=>jump({status:s}))));
+function compactGroup(root,title,items,action,defaultOpen=false){
+  const d=node('details',undefined,'card group');d.open=defaultOpen;
+  d.append(node('summary',title+' · '+items.length));
+  const rows=node('div',undefined,'compact-rows');
+  for(const item of items)rows.append(action(item));
+  d.append(rows);root.append(d);
 }
-function renderStats() {
-  const leads=db.data.leads, root=$('statistics');
-  const totals=node('div',undefined,'totals');
-  totals.append(metric('Проверено',leads.filter(x=>x.verification===C.verified).length),
-    metric('Готовые тексты',leads.filter(x=>String(x.message||'').trim()).length),metric('В архиве',leads.filter(isArchived).length));
-  root.replaceChildren(totals,progress('Срок контакта наступил',leads.filter(due).length,leads.length,()=>jump({due:'due',archive:'active'})));
-  for(const [key,label] of [['city','Города'],['niche','Ниши']]){
-    root.append(node('h2',label));
-    const groups=new Map();
-    for(const x of leads) groups.set(x[key]||'',(groups.get(x[key]||'')||0)+1);
-    for(const [value,n] of [...groups].sort((a,b)=>b[1]-a[1]))root.append(progress(value||'Без значения',n,leads.length,value?()=>jump({[key]:value}):null));
+function countRow(label,n,act){
+  const b=button('',act,'count-row');
+  b.append(node('span',label),node('strong',String(n)));return b;
+}
+function renderPipeline(){
+  const leads=db.data.leads,root=$('stages');root.replaceChildren();
+  for(const [q,label] of queues.filter(([q])=>q!=='all')){
+    const list=leads.filter(x=>C.queueOf(x)===q);
+    root.append(countRow(label,list.length,()=>{selectQueue(q);navigate('queue');}));
   }
 }
-function renderTemplates() {
-  const root=$('template-list');
-  root.replaceChildren(...db.data.templates.map(t=>{
-    const item=node('article',undefined,'card stack');
-    item.append(node('h3',t.title),node('p',t.body),button('Копировать',()=>copy(t.body)),button('Изменить',()=>editTemplate(t)));
-    return item;
-  }));
-  if(!root.children.length)root.append(node('p','Шаблонов пока нет','empty'));
+function renderStats(){
+  const leads=db.data.leads,root=$('statistics');
+  const totals=node('div',undefined,'totals');
+  totals.append(metric('В базе',leads.length),metric('Готовые тексты',leads.filter(C.hasText).length),metric('Проверено',leads.filter(x=>x.verification===C.verified).length));
+  root.replaceChildren(totals);
+  const rows=node('div',undefined,'card compact-rows');
+  for(const [q,label] of queues.filter(([q])=>q!=='all'))rows.append(countRow(label,leads.filter(x=>C.queueOf(x)===q).length,()=>{selectQueue(q);navigate('queue');}));
+  rows.append(countRow('Срок контакта наступил',leads.filter(x=>!isArchived(x)&&due(x)).length,()=>jump({due:'due',archive:'active'})));root.append(rows);
+  const controls=node('div',undefined,'searchbar'), query=node('input');query.type='search';query.placeholder='Поиск категории';query.value=statsQuery;
+  const selectBy=select([['niche','Ниши'],['city','Города'],['status','Статусы']],statsCategory);
+  const list=node('div',undefined,'card compact-rows');
+  const draw=()=>{
+    const groups=new Map();
+    for(const x of leads)groups.set(x[statsCategory]||'Без значения',(groups.get(x[statsCategory]||'Без значения')||0)+1);
+    const filtered=[...groups].filter(([k])=>k.toLowerCase().includes(statsQuery.toLowerCase())).sort((a,b)=>b[1]-a[1]);
+    list.replaceChildren(...filtered.slice(0,statsLimit).map(([v,n])=>countRow(v,n,()=>jump({[statsCategory]:v==='Без значения'?'':v}))));
+    if(filtered.length>statsLimit)list.append(button('Ещё '+(filtered.length-statsLimit),()=>{statsLimit+=12;draw();}));
+    if(!filtered.length)list.append(node('p','Нет совпадений','muted'));
+  };
+  query.oninput=()=>{statsQuery=query.value;statsLimit=12;draw();};selectBy.onchange=()=>{statsCategory=selectBy.value;statsLimit=12;draw();};
+  controls.append(query,selectBy);root.append(node('h2','Разрез базы'),controls,list);draw();
+}
+function templateGroup(t){
+  const title=t.title.toLowerCase();
+  if(t.category)return t.category;
+  if(title.startsWith('комплекс'))return 'Комплексные предложения';
+  if(/согласие|перед отправкой|повторный контакт/.test(title))return 'Согласие и порядок работы';
+  if(/^«|ответы клиентам/.test(title))return 'Ответы клиентам';
+  if(/универсальн|короткий|^если/.test(title))return 'Первые обращения';
+  return 'Отраслевые шаблоны';
+}
+function renderTemplates(){
+  const root=$('template-list'), controls=node('div',undefined,'searchbar'), q=node('input');
+  q.type='search';q.placeholder='Найти шаблон';q.value=templateQuery;
+  const groups=[...new Set(db.data.templates.map(templateGroup))];
+  if(templateCategory!=='all'&&!groups.includes(templateCategory))templateCategory='all';
+  const sel=select([['all','Все категории'],...groups],templateCategory);
+  const list=node('div',undefined,'stack');
+  const draw=()=>{
+    const match=db.data.templates.filter(t=>(templateCategory==='all'||templateGroup(t)===templateCategory)&&[t.title,t.body].some(v=>v.toLowerCase().includes(templateQuery.toLowerCase())));
+    list.replaceChildren(node('p',match.length+' шаблонов','muted'));
+    if(!match.length){list.append(node('p','Нет совпадений','empty'));return;}
+    for(const group of [...new Set(match.map(templateGroup))]){
+      const groupItems=match.filter(t=>templateGroup(t)===group);
+      const detail=node('details',undefined,'card group');detail.open=templateCategory!=='all'||Boolean(templateQuery);
+      detail.append(node('summary',group+' · '+groupItems.length));
+      const rows=node('div',undefined,'compact-rows');
+      const populate=(max)=>{
+        rows.replaceChildren();
+        for(const t of groupItems.slice(0,max)){
+          const row=node('div',undefined,'template-row');
+          row.append(button(t.title,()=>viewTemplate(t),'template-title'),button('Копировать',()=>copy(t.body)));rows.append(row);
+        }
+        if(groupItems.length>max)rows.append(button('Ещё '+(groupItems.length-max),()=>populate(max+16)));
+      };
+      populate(templateLimit);detail.append(rows);list.append(detail);
+    }
+  };
+  q.oninput=()=>{templateQuery=q.value;draw();};sel.onchange=()=>{templateCategory=sel.value;draw();};
+  controls.append(q,sel);root.replaceChildren(controls,list);draw();
+}
+function viewTemplate(t){
+  const body=node('div',undefined,'stack'), text=node('p',t.body,'full-offer');
+  body.append(text,button('Копировать',()=>copy(t.body),'primary'),button('Изменить',()=>editTemplate(t)));
+  openSheet(t.title,body);
 }
 function render() {
   for(const [id] of sections)$(id).hidden=id!==page;
@@ -330,7 +416,7 @@ function render() {
 function editTemplate(t) {
   if(!db)return;
   const form=node('form',undefined,'form'), title=node('input'), body=node('textarea');
-  title.value=t?.title||'';title.required=true;body.value=t?.body||'';body.required=true;
+  title.value=t?.title||'';title.required=true;body.value=t?.body||'';body.required=true;body.className='offer-editor';
   const save=button('Сохранить',null,'primary');save.type='submit';
   form.append(field('Название',title),field('Текст',body),save);
   if(t)form.append(button('Удалить',async()=>{
@@ -406,19 +492,22 @@ $('file').onchange=async e=>{
   try {
     if(file.size>10000000)throw Error('Размер файла превышает 10 МБ.');
     const data=C.readImport(await file.text(),file.name);
-    const preview=C.merge(db.data,data), baseline=db.data;
+    const preview=C.mergeOffers(db.data,data), baseline=db.data;
     const body=node('div',undefined,'stack');
     body.append(node('p','В файле · '+data.leads.length+' организаций, '+data.templates.length+' шаблонов'),
       node('p','Добавится · '+preview.added+' организаций, '+preview.addedTemplates+' шаблонов'),
-      node('p','Дубликаты · '+preview.duplicates+' организаций, '+preview.templateDuplicates+' шаблонов. Конфликты · '+preview.conflicts));
+      node('p','Обновится текстов · '+preview.updated+' организаций, '+preview.updatedTemplates+' шаблонов'),
+      node('p','Совпадения · '+preview.duplicates+' организаций. Конфликты · '+preview.conflicts),
+      node('p','У совпавших карточек меняются только предложения и черновики. Статусы, контакты, заметки и история сохраняются.','muted'));
     if(preview.conflicts){
       const details=node('details');details.append(node('summary','Посмотреть конфликты'));
       for(const item of preview.details)details.append(node('p',[item.name,item.city,item.fields.map(k=>C.labels[k]||(k==='body'?'Текст шаблона':k)).join(', ')].filter(Boolean).join(' · '),'meta'));
-      body.append(details,node('p','Текущие записи и шаблоны сохранят свои значения.','muted'));
+      body.append(details,node('p','Неоднозначные совпадения будут пропущены.','muted'));
     }
     const stillCurrent=()=>{if(db.data===baseline)return true;message('База изменилась. Откройте файл заново.');return false;};
-    body.append(button('Добавить новые',async()=>{if(stillCurrent()&&await update(preview.data)) {closeSheet();message('Импорт завершён');}},'primary'));
-    if(/\.json$/i.test(file.name))body.append(button('Восстановить с заменой',async()=>{
+    body.append(button('Добавить и обновить тексты',async()=>{if(!stillCurrent())return;if((preview.updated||preview.updatedTemplates)&&!confirm('Обновить тексты совпавших карточек и шаблонов? Остальные данные не изменятся.'))return;if(await update(preview.data)) {closeSheet();message('Добавлено '+preview.added+' · обновлено текстов '+preview.updated+' · шаблонов '+(preview.addedTemplates+preview.updatedTemplates));selectQueue('work');navigate('queue');}},'primary'));
+    body.append(button('Только добавить новые',async()=>{if(stillCurrent()&&await update(C.merge(db.data,data).data)){closeSheet();message('Новые карточки добавлены');}}));
+    if(/\.json$/i.test(file.name)&&data.leads.length>=db.data.leads.length&&data.templates.length>=db.data.templates.length)body.append(button('Восстановить с заменой',async()=>{
       if(!stillCurrent())return;
       if(new Set(data.leads.map(x=>x.id)).size!==data.leads.length||new Set(data.templates.map(x=>x.id)).size!==data.templates.length) {
         message('В копии повторяются идентификаторы. Используйте добавление новых.');return;
@@ -463,9 +552,9 @@ $('add-template').onclick=()=>editTemplate(null);
 $('close').onclick=closeSheet;
 $('filters').onclick=showFilters;
 $('import').onclick=()=>$('file').click();
-$('search').oninput=()=>{limit=36;render();};
+$('search').oninput=()=>{limit=24;render();};
 $('view').onclick=()=>setPrefs({detail:!prefs.detail});
-$('more').onclick=()=>{limit+=36;render();};
+$('more').onclick=()=>{limit+=24;render();};
 $('undo').onclick=async()=>{if(!db||saving||!db.canUndo())return;saving=true;try{await db.undo();$('error').hidden=true;render();message('Изменение отменено');}catch(err){report(err);}finally{saving=false;$('undo').disabled=!db?.canUndo();}};
 for(const [id,label,path] of sections){
   const b=button('',()=>navigate(id));b.append(icon(path),node('span',label));b.dataset.page=id;$('sections').append(b);
@@ -482,6 +571,7 @@ try {
     try{db=CRMStorage.readOnly(localStorage);report(Error('Рабочее хранилище недоступно. Показана старая копия, только для чтения. Скачайте резервную копию.'));}
     catch{report(err);}
   }
+  if(db){prefs={...blank,detail:prefs.detail,queue:'work'};savePref();}
   render();
 })();
 addEventListener('storage',e=>{

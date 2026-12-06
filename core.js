@@ -248,6 +248,54 @@ const CRM = (() => {
       data:{leads:[...fresh,...current.leads],templates:[...current.templates,...freshTemplates],
         sources:[...new Set([...current.sources,...incoming.sources,...differingBatch])]}};
   }
+  // Explicit text-only update: do not touch contact fields, workflow status or prior history.
+  function mergeOffers(current,incoming) {
+    const fresh=[], patches=new Map(), details=[], newTemplates=[], templatePatches=new Map();
+    let duplicates=0, conflicts=0, templateDuplicates=0, updated=0, updatedTemplates=0;
+    for(const [position,x] of incoming.leads.entries()){
+      const {old,reason}=importMatch(current.leads,incoming.leads,x,position);
+      if(reason){conflicts++;details.push({name:x.name,city:x.city,fields:['id','address'],reason});continue;}
+      if(!old){fresh.push(x);continue;}
+      duplicates++;
+      const patch={};
+      const ready=typeof x.message==='string'?x.message.trim():'';
+      const draft=typeof x.sales108?.draft==='string'?x.sales108.draft.trim():'';
+      if(ready && ready!==old.message)patch.message=ready;
+      if(draft && draft!==old.sales108?.draft){
+        patch.sales108={...old.sales108,draft};
+      }
+      if(Object.keys(patch).length){
+        patches.set(old.id,{...old,...patch});updated++;
+      }
+    }
+    const seen=new Set(), counts=new Map();
+    for(const t of incoming.templates)counts.set(t.id,(counts.get(t.id)||0)+1);
+    for(const t of incoming.templates){
+      if(seen.has(t.id))continue;seen.add(t.id);
+      const old=current.templates.filter(y=>y.id===t.id);
+      if(counts.get(t.id)>1||old.length>1){conflicts++;details.push({name:t.title,fields:['id'],reason:'Повтор ID шаблона'});continue;}
+      if(!old.length){newTemplates.push(t);continue;}
+      templateDuplicates++;
+      if(t.body.trim() && (old[0].body!==t.body||old[0].title!==t.title)){
+        templatePatches.set(t.id,{...old[0],title:t.title,body:t.body});updatedTemplates++;
+      }
+    }
+    return {added:fresh.length,duplicates,conflicts,details,templateDuplicates,addedTemplates:newTemplates.length,updated,updatedTemplates,
+      data:{leads:[...fresh,...current.leads.map(x=>patches.get(x.id)||x)],templates:[...current.templates.map(t=>templatePatches.get(t.id)||t),...newTemplates],
+        sources:[...new Set([...current.sources,...incoming.sources])]}};
+  }
+  const archived = x => x.archived===true || ['Архив','Исключено'].includes(x.status);
+  const closed = x => archived(x)||['Есть платформа','Есть сайт','Отказ','Неактуально','Не предлагать'].includes(x.status);
+  const hasText = x => Boolean(typeof x.message==='string'&&x.message.trim());
+  // Workflow status takes precedence over independent verification badges.
+  function queueOf(x){
+    if(closed(x))return 'closed';
+    if(['Жду ответ','Написано'].includes(x.status))return 'waiting';
+    if(['Ответили','Заинтересован','Договорились','Клиент'].includes(x.status))return 'dialog';
+    if(x.status==='Проверить платформу'&&x.verification!==verified)return 'check';
+    if(hasText(x))return 'work';
+    return 'check';
+  }
   function open(storage) {
     const slots=['leads','templates','sources'];
     const read=()=>Object.fromEntries(slots.map(key=>[key,storage.getItem(keys[key])]));
@@ -298,6 +346,6 @@ const CRM = (() => {
     return db;
   }
   return {keys,labels,statuses,required,verified,unset,id,nameKey,lead,template,values,literal,contact,hasEvidence,
-    change,readImport,merge,open};
+    change,readImport,merge,mergeOffers,queueOf,hasText,open};
 })();
 if(typeof module!=='undefined')module.exports=CRM;
