@@ -8,10 +8,10 @@ const sections = [
   ['stats','Статистика','M4 16v-4m6 4V8m6 8V4'],
   ['settings','Настройки','M3 5h14M3 10h14M3 15h14M7 3v4m6 1v4m-5 1v4']
 ];
-const queues = [['work','К работе'],['check','Проверить'],['waiting','Жду ответ'],['dialog','Диалог'],['closed','Архив / стоп'],['all','Все']];
+const queues = [['work','К работе'],['check','Проверить'],['site','С сайтом'],['waiting','Жду ответ'],['dialog','Диалог'],['closed','Архив / стоп'],['all','Все']];
 const channelLabels = {telegram:'Telegram',whatsapp:'WhatsApp',vk:'VK',email:'Email',phone:'Телефон',website:'Сайт'};
 const closed = ['Отказ','Неактуально','Не предлагать','Исключено','Архив'];
-const blank = {queue:'work',detail:false,status:'',city:'',niche:'',verification:'',ready:'',text:'',archive:'active',due:'',sort:'priority',theme:'light'};
+const blank = {queue:'work',detail:false,status:'',city:'',niche:'',verification:'',ready:'',text:'',site:'',archive:'active',due:'',sort:'priority',theme:'light'};
 let prefs = {...blank}, db, page='queue', limit=24, timer, saving=false, templateQuery='', templateCategory='all', templateLimit=16, statsCategory='niche', statsQuery='', statsLimit=12;
 function node(tag,text,className) {
   const e=document.createElement(tag);
@@ -67,7 +67,23 @@ function setPrefs(changes) {prefs={...prefs,...changes};limit=24;applyTheme();sa
 const isArchived = x => x.archived===true || ['Архив','Исключено'].includes(x.status);
 const waiting = x => ['Жду ответ','Написано'].includes(x.status);
 const check = x => x.verification===C.required || x.status==='Проверить платформу' && x.verification!==C.verified;
-function queueMatch(x,q) {return q==='all'||C.queueOf(x)===q;}
+// A website is a separate view, not a workflow status. Ignore placeholders and bare service names.
+function hasWebsite(x) {
+  if(x.status==='Есть сайт')return true;
+  const info=C.contact({website:x.website,contactCleared:x.contactCleared},'website');
+  if(!info)return false;
+  const u=new URL(info.url), host=u.hostname.toLowerCase().replace(/^www\./,'');
+  const serviceRoots=['taplink.cc','taplink.ws','clients.site','dikidi.net','dikidi.ru','yclients.ru','vk.link','jivo.chat','g.page','mst.link'];
+  if(serviceRoots.includes(host)&&u.pathname==='/'&&!u.search)return false;
+  return true;
+}
+function queueMatch(x,q) {
+  const stage=C.queueOf(x);
+  if(q==='all')return true;
+  if(q==='site')return stage!=='closed'&&hasWebsite(x);
+  if((q==='work'||q==='check')&&hasWebsite(x))return false;
+  return stage===q;
+}
 function selectQueue(q) {
   $('search').value='';
   setPrefs({...blank,detail:prefs.detail,theme:prefs.theme,queue:q,archive:['all','closed'].includes(q)?'all':'active'});
@@ -97,6 +113,7 @@ function filterSpecs() {
     
     ['ready','Канал связи',[['','Любой'],['yes','Есть контакт'],['no','Без контакта'],...Object.entries(channelLabels)]],
     ['text','Готовый текст',[['','Любой'],['yes','Есть'],['no','Нет']]],
+    ['site','Сайт',[['','Любой'],['yes','Указан'],['no','Не установлен']]],
     ['archive','Архив',[['active','Активные'],['all','Все'],['archived','Только архив']]],
     ['due','Следующий контакт',[['','Любая дата'],['due','Срок наступил']]],
     ['sort','Сортировка',[['priority','По приоритету'],['due','По сроку'],['recent','Недавние'],['name','По названию'],
@@ -124,6 +141,7 @@ function matches(x,q) {
   if(prefs.queue!=='closed'&&prefs.archive!=='all' && isArchived(x)!==(prefs.archive==='archived'))return false;
   for(const key of ['city','niche','status','verification']) if(prefs[key]&&x[key]!==prefs[key])return false;
   if(prefs.text&&Boolean(String(x.message||'').trim())!==(prefs.text==='yes'))return false;
+  if(prefs.site&&hasWebsite(x)!==(prefs.site==='yes'))return false;
   if(prefs.due&&!due(x))return false;
   if(prefs.ready) {
     const ready=k=>C.contact(x,k)?.kind==='explicit';
@@ -255,6 +273,7 @@ function card(x) {
   status.dataset.tone=q;
   title.append(node('h3',x.name),node('p',[x.niche,x.city].filter(Boolean).join(' · '),'meta'));
   if(x.address)title.append(node('p',x.address,'address'));
+  if(hasWebsite(x))title.append(node('p','Сайт указан','meta'));
   top.append(title,status);article.append(top);
   const map=C.mapDestination(x);
   article.append(link(map.kind==='card'?'Яндекс Карты · карточка ↗':'Яндекс Карты · поиск ↗',map,'map map-main'));
@@ -296,7 +315,7 @@ function card(x) {
 }
 function renderQueue() {
   const leads=db.data.leads, active=leads.filter(x=>!isArchived(x));
-  $('totals').replaceChildren(metric('К работе',leads.filter(x=>C.queueOf(x)==='work').length),metric('На проверку',leads.filter(x=>C.queueOf(x)==='check').length),metric('Жду ответ',leads.filter(x=>C.queueOf(x)==='waiting').length));
+  $('totals').replaceChildren(metric('К работе',leads.filter(x=>queueMatch(x,'work')).length),metric('С сайтом',leads.filter(x=>queueMatch(x,'site')).length),metric('Жду ответ',leads.filter(x=>queueMatch(x,'waiting')).length));
   const tabs=[...$('tabs').children];
   if(!tabs.length)for(const [id,title] of queues){
     const b=button(title,()=>selectQueue(id));b.dataset.queue=id;$('tabs').append(b);
@@ -341,9 +360,9 @@ function countRow(label,n,act){
   b.append(node('span',label),node('strong',String(n)));return b;
 }
 function renderPipeline(){
-  const leads=db.data.leads,root=$('stages');root.replaceChildren();
+  const leads=db.data.leads,root=$('stages');root.replaceChildren(node('p','«С сайтом» — дополнительный срез, не новый статус. Переписка остаётся в своих очередях.','muted'));
   for(const [q,label] of queues.filter(([q])=>q!=='all')){
-    const list=leads.filter(x=>C.queueOf(x)===q);
+    const list=leads.filter(x=>queueMatch(x,q));
     root.append(countRow(label,list.length,()=>{selectQueue(q);navigate('queue');}));
   }
 }
@@ -353,8 +372,8 @@ function renderStats(){
   totals.append(metric('В базе',leads.length),metric('Готовые тексты',leads.filter(C.hasText).length),metric('Прямые карты',leads.filter(x=>C.mapDestination(x).kind==='card').length));
   root.replaceChildren(totals);
   const rows=node('div',undefined,'card compact-rows');
-  for(const [q,label] of queues.filter(([q])=>q!=='all'))rows.append(countRow(label,leads.filter(x=>C.queueOf(x)===q).length,()=>{selectQueue(q);navigate('queue');}));
-  rows.append(countRow('Срок контакта наступил',leads.filter(x=>!isArchived(x)&&due(x)).length,()=>jump({due:'due',archive:'active'})));root.append(rows);
+  for(const [q,label] of queues.filter(([q])=>q!=='all'))rows.append(countRow(label,leads.filter(x=>queueMatch(x,q)).length,()=>{selectQueue(q);navigate('queue');}));
+  rows.append(countRow('Срок контакта наступил',leads.filter(x=>!isArchived(x)&&due(x)).length,()=>jump({due:'due',archive:'active'})));root.append(rows,node('p','«С сайтом» — дополнительный срез: ожидающие ответа и диалоги остаются также в своих очередях.','muted'));
   const controls=node('div',undefined,'searchbar'), query=node('input');query.type='search';query.placeholder='Поиск категории';query.value=statsQuery;
   const selectBy=select([['niche','Ниши'],['city','Города'],['status','Статусы']],statsCategory);
   const list=node('div',undefined,'card compact-rows');
