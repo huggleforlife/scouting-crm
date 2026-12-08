@@ -1,6 +1,6 @@
 ﻿'use strict';
-const CACHE = 'scouting-crm-v1.0.12';
-const ASSETS = ['./','./index.html','./styles.css?v=112','./core.js?v=112','./storage.js?v=112','./app.js?v=112',
+const CACHE = 'scouting-crm-v1.0.13';
+const ASSETS = ['./','./index.html','./styles.css?v=113','./core.js?v=113','./storage.js?v=113','./app.js?v=113',
   './manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(async cache => {
